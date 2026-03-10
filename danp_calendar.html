@@ -1,0 +1,422 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>DANP 입고예정일 달력</title>
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@300;400;500;700;900&family=DM+Mono:wght@400;500&display=swap" rel="stylesheet">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<style>
+:root {
+  --bg:#0b0d0f; --surf:#13151a; --surf2:#1a1d24; --surf3:#20242e;
+  --brd:#252830; --brd2:#2e3240;
+  --acc:#e8ff47; --acc2:#47ffe0; --acc3:#ff4787;
+  --txt:#dde2f0; --dim:#6b7190; --muted:#363b50;
+  --mono:'DM Mono',monospace; --sans:'Noto Sans KR',sans-serif;
+}
+*{box-sizing:border-box;margin:0;padding:0;}
+body{background:var(--bg);color:var(--txt);font-family:var(--sans);min-height:100vh;padding:28px 24px 80px;
+  background-image:radial-gradient(ellipse 60% 40% at 80% 0%,#e8ff4708,transparent 60%),radial-gradient(ellipse 40% 30% at 0% 80%,#47ffe008,transparent 60%);}
+
+/* HEADER */
+.hdr{display:flex;align-items:center;margin-bottom:22px;}
+.brand{display:flex;align-items:baseline;gap:10px;margin-bottom:3px;}
+.brand h1{font-size:18px;font-weight:900;color:var(--acc);letter-spacing:-.3px;}
+.brand em{font-family:var(--mono);font-size:9px;color:var(--muted);letter-spacing:3px;font-style:normal;}
+.upd{font-family:var(--mono);font-size:10px;color:var(--muted);}
+.upd.fresh{color:var(--acc2);}
+
+/* STATUS */
+.sbar{display:flex;align-items:center;gap:10px;background:var(--surf);border:1px solid var(--brd2);border-radius:10px;padding:10px 14px;margin-bottom:20px;min-height:44px;}
+.sdot{width:8px;height:8px;border-radius:50%;background:var(--muted);flex-shrink:0;transition:background .3s;}
+.sdot.loading{background:var(--acc);animation:pulse 1s infinite;}
+.sdot.ok{background:var(--acc2);}
+.sdot.err{background:var(--acc3);}
+@keyframes pulse{0%,100%{opacity:1}50%{opacity:.3}}
+.stxt{font-family:var(--mono);font-size:11px;color:var(--dim);flex:1;letter-spacing:.5px;}
+.rbtn{background:none;border:1px solid var(--brd2);color:var(--dim);padding:3px 11px;border-radius:6px;cursor:pointer;font-family:var(--mono);font-size:10px;letter-spacing:1px;transition:all .15s;white-space:nowrap;}
+.rbtn:hover{border-color:var(--acc);color:var(--acc);}
+.rbtn:disabled{opacity:.4;cursor:default;}
+.fbtn{cursor:pointer;font-family:var(--mono);font-size:10px;color:var(--acc);border:1px solid #e8ff4740;padding:3px 11px;border-radius:6px;white-space:nowrap;}
+#fi{display:none;}
+
+/* NAV */
+.nav{display:flex;align-items:center;gap:9px;margin-bottom:16px;}
+.nbtn{background:var(--surf2);border:1px solid var(--brd2);color:var(--txt);width:32px;height:32px;border-radius:8px;cursor:pointer;font-size:14px;display:flex;align-items:center;justify-content:center;transition:all .15s;}
+.nbtn:hover{border-color:var(--acc);color:var(--acc);}
+.mlabel{font-family:var(--mono);font-size:15px;font-weight:500;letter-spacing:3px;min-width:110px;text-align:center;}
+.badges{margin-left:auto;display:flex;gap:7px;}
+.bdg{font-family:var(--mono);font-size:10px;font-weight:700;padding:3px 10px;border-radius:20px;letter-spacing:1px;}
+.b1{background:#e8ff4720;color:var(--acc);border:1px solid #e8ff4740;}
+.b2{background:#47ffe020;color:var(--acc2);border:1px solid #47ffe040;}
+
+/* CALENDAR */
+.calwrap{border-radius:14px;overflow:hidden;border:1px solid var(--brd2);}
+.calgrid{display:grid;grid-template-columns:repeat(7,1fr);gap:1px;background:var(--brd);}
+.dhdr{background:var(--surf2);padding:8px 0;text-align:center;font-family:var(--mono);font-size:10px;letter-spacing:2px;color:var(--muted);}
+.dhdr.sat{color:var(--acc2);} .dhdr.sun{color:var(--acc3);}
+
+.cell{background:var(--surf);min-height:112px;padding:8px 8px 5px;position:relative;transition:background .12s;}
+.cell.empty{background:var(--bg);pointer-events:none;}
+.cell.hi{cursor:pointer;background:var(--surf2);}
+.cell.hi:hover{background:var(--surf3);}
+.cell.today{outline:1px solid var(--acc);outline-offset:-1px;}
+.cell.today .dn{background:var(--acc);color:#0b0d0f;border-radius:50%;}
+.cell.sat .dn{color:var(--acc2);} .cell.sun .dn{color:var(--acc3);}
+.dn{font-family:var(--mono);font-size:12px;font-weight:500;width:22px;height:22px;display:flex;align-items:center;justify-content:center;margin-bottom:4px;}
+
+.dots{position:absolute;top:7px;right:7px;display:flex;gap:3px;}
+.d{width:5px;height:5px;border-radius:50%;}
+
+.chips{display:flex;flex-direction:column;gap:2px;}
+.chip{display:flex;align-items:center;gap:4px;background:var(--surf3);border:1px solid var(--brd2);border-radius:4px;padding:2px 6px;font-size:9px;overflow:hidden;}
+.ob{font-family:var(--mono);font-size:7px;font-weight:700;padding:1px 3px;border-radius:3px;flex-shrink:0;}
+.o1{background:#e8ff4720;color:var(--acc);} .o2{background:#47ffe020;color:var(--acc2);} .o3{background:#ff478720;color:var(--acc3);}
+.cn{color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.more{font-family:var(--mono);font-size:8px;color:var(--muted);padding:1px 2px;letter-spacing:1px;}
+
+/* MODAL */
+.ov{display:none;position:fixed;inset:0;background:rgba(5,6,10,.83);backdrop-filter:blur(6px);z-index:300;align-items:center;justify-content:center;padding:14px;}
+.ov.open{display:flex;}
+.modal{background:var(--surf);border:1px solid var(--brd2);border-radius:18px;width:100%;max-width:740px;max-height:90vh;overflow:hidden;display:flex;flex-direction:column;animation:up .18s ease;box-shadow:0 24px 80px rgba(0,0,0,.7);}
+@keyframes up{from{transform:translateY(14px);opacity:0}to{transform:translateY(0);opacity:1}}
+.mhd{padding:18px 20px 14px;border-bottom:1px solid var(--brd2);display:flex;align-items:flex-start;gap:10px;}
+.mdate{font-family:var(--mono);font-size:20px;color:var(--acc);font-weight:500;}
+.mdow{font-size:11px;color:var(--muted);letter-spacing:2px;margin-top:3px;}
+.mstats{margin-left:auto;text-align:right;}
+.msi{font-family:var(--mono);font-size:10px;color:var(--muted);}
+.msq{font-family:var(--mono);font-size:15px;font-weight:700;color:var(--acc);margin-top:2px;}
+.mcls{background:none;border:1px solid var(--brd2);color:var(--muted);width:30px;height:30px;border-radius:8px;cursor:pointer;font-size:13px;display:flex;align-items:center;justify-content:center;flex-shrink:0;margin-top:1px;transition:all .15s;}
+.mcls:hover{border-color:var(--acc3);color:var(--acc3);}
+.mbody{overflow-y:auto;padding:14px 18px 22px;display:flex;flex-direction:column;gap:11px;}
+
+/* PRODUCT CARD */
+.pc{background:var(--surf2);border:1px solid var(--brd2);border-radius:10px;overflow:hidden;}
+.pch{padding:10px 13px 9px;border-bottom:1px solid var(--brd);display:flex;align-items:center;gap:9px;}
+.pname{font-size:13px;font-weight:700;color:var(--txt);}
+.pcode{font-family:var(--mono);font-size:9px;color:var(--muted);letter-spacing:1px;margin-top:2px;}
+.pcr{margin-left:auto;display:flex;align-items:center;gap:8px;flex-shrink:0;}
+.pbdg{font-family:var(--mono);font-size:9px;font-weight:700;padding:2px 8px;border-radius:20px;letter-spacing:1px;}
+.pb1{background:#e8ff4718;color:var(--acc);border:1px solid #e8ff4740;}
+.pb2{background:#47ffe018;color:var(--acc2);border:1px solid #47ffe040;}
+.pb3{background:#ff478718;color:var(--acc3);border:1px solid #ff478740;}
+.ptot{font-family:var(--mono);font-size:12px;font-weight:700;color:var(--acc);}
+.pcb{padding:9px 13px 11px;overflow-x:auto;}
+
+/* SIZE TABLE */
+.stbl{width:100%;border-collapse:collapse;min-width:280px;}
+.stbl thead th{font-family:var(--mono);font-size:9px;letter-spacing:2px;color:var(--muted);padding:0 7px 6px;text-align:right;border-bottom:1px solid var(--brd2);font-weight:500;}
+.stbl thead th:first-child{text-align:left;padding-left:0;}
+.stbl tbody td{padding:4px 7px;font-size:11px;border-bottom:1px solid #1a1d2440;text-align:right;color:var(--dim);font-family:var(--mono);}
+.stbl tbody tr:last-child td{border-bottom:none;}
+.stbl tbody td:first-child{text-align:left;padding-left:0;}
+.stbl tfoot td{padding:6px 7px 2px;font-family:var(--mono);font-size:11px;font-weight:700;color:var(--acc);border-top:1px solid var(--brd2);text-align:right;}
+.stbl tfoot td:first-child{text-align:left;padding-left:0;color:var(--muted);font-weight:400;}
+.cc{display:flex;align-items:center;gap:6px;}
+.cdot{width:8px;height:8px;border-radius:50%;border:1px solid rgba(255,255,255,.07);flex-shrink:0;}
+.cname{font-family:var(--sans);font-size:11px;color:var(--txt);}
+.qv{color:var(--txt)!important;font-weight:500;}
+.qz{color:var(--muted)!important;}
+.sub{color:var(--acc)!important;font-weight:700!important;}
+
+/* LEGEND */
+.leg{margin-top:18px;display:flex;gap:14px;flex-wrap:wrap;align-items:center;}
+.li{display:flex;align-items:center;gap:5px;font-family:var(--mono);font-size:9px;letter-spacing:1.5px;color:var(--muted);}
+.ld{width:7px;height:7px;border-radius:50%;}
+
+::-webkit-scrollbar{width:4px;height:4px;}
+::-webkit-scrollbar-track{background:transparent;}
+::-webkit-scrollbar-thumb{background:var(--brd2);border-radius:4px;}
+</style>
+</head>
+<body>
+
+<div class="hdr">
+  <div>
+    <div class="brand"><h1>DANP 입고예정일</h1><em>ARRIVAL CALENDAR</em></div>
+    <div class="upd" id="upd">–</div>
+  </div>
+</div>
+
+<div class="sbar">
+  <div class="sdot loading" id="sdot"></div>
+  <div class="stxt" id="stxt">SharePoint에서 데이터 불러오는 중...</div>
+  <button class="rbtn" id="rbtn" onclick="loadData()">↻ 새로고침</button>
+</div>
+
+<div class="nav">
+  <button class="nbtn" id="prev">&#8592;</button>
+  <div class="mlabel" id="mlabel"></div>
+  <button class="nbtn" id="next">&#8594;</button>
+  <div class="badges">
+    <div class="bdg b1" id="b1">0 STYLES</div>
+    <div class="bdg b2" id="b2">0 PCS</div>
+  </div>
+</div>
+
+<div class="calwrap"><div class="calgrid" id="cg"></div></div>
+
+<div class="leg">
+  <div class="li"><div class="ld" style="background:#e8ff47"></div>1차</div>
+  <div class="li"><div class="ld" style="background:#47ffe0"></div>2차</div>
+  <div class="li"><div class="ld" style="background:#ff4787"></div>3차</div>
+  <div class="li"><div class="ld" style="background:#e8ff47;outline:2px solid #e8ff47;outline-offset:2px"></div>오늘</div>
+</div>
+
+<div class="ov" id="ov">
+  <div class="modal">
+    <div class="mhd">
+      <div><div class="mdate" id="mdate"></div><div class="mdow" id="mdow"></div></div>
+      <div class="mstats"><div class="msi" id="msi"></div><div class="msq" id="msq"></div></div>
+      <button class="mcls" id="mcls">✕</button>
+    </div>
+    <div class="mbody" id="mbody"></div>
+  </div>
+</div>
+
+<script>
+// ─── CONFIG ───────────────────────────────────────────────
+const SP_URL = "https://danpcowork-my.sharepoint.com/:x:/g/personal/director_danpcowork_onmicrosoft_com/IQAvf5M0lgWDQ6-AXP8oQzrbAXl0qkZVA_RjdL2Ra6fZ4sY?download=1";
+const PROXY  = "https://api.allorigins.win/raw?url=";
+
+// ─── COLOR MAP ────────────────────────────────────────────
+const CM = {'블랙':'#222','화이트':'#eee','네이비':'#1a2540','그레이':'#888','베이지':'#c8b49a','브라운':'#7b4f2e','버건디':'#7a1c2e','퍼플':'#6a3a8a','핑크':'#e88aaa','페일블루':'#90b8d8','아이보리':'#ede0c8','스카이블루':'#7ab8d8','코랄핑크':'#e87878','크림':'#f0e8c8','더스티블루':'#8aaaba','더스티핑크':'#d4a8aa','딥네이비':'#1a2038','쿨브라운':'#8a6858','포레스트 그린':'#2a5a38','포레스트그린':'#2a5a38','화이트멜란지':'#d8d8d0','멜란지그레이':'#a0a098','빈티지화이트':'#eae0d0','로지 브라운':'#9a7068','스모키블루':'#6888a0','피치':'#e8b090','세이지그린':'#8aaa88','세이지 그린':'#8aaa88','페일 블루':'#90b8d8','오프 화이트':'#ece8e0','포레스트 그린':'#2a5a38'};
+function gc(n){if(CM[n])return CM[n];for(const[k,v]of Object.entries(CM))if(n.includes(k))return v;return'#445';}
+
+// ─── STATE ────────────────────────────────────────────────
+let DATA={}, curY=new Date().getFullYear(), curM=new Date().getMonth()+1;
+const TODAY=new Date();
+
+// ─── LOAD ─────────────────────────────────────────────────
+async function loadData(){
+  ss('loading','SharePoint에서 엑셀 불러오는 중...');
+  document.getElementById('rbtn').disabled=true;
+  try{
+    const res=await fetch(PROXY+encodeURIComponent(SP_URL));
+    if(!res.ok) throw new Error('HTTP '+res.status);
+    const buf=await res.arrayBuffer();
+    const d=parseXlsx(buf);
+    if(d){
+      DATA=d;
+      const n=new Date();
+      const t=`${String(n.getHours()).padStart(2,'0')}:${String(n.getMinutes()).padStart(2,'0')} 업데이트`;
+      const u=document.getElementById('upd');
+      u.textContent=t; u.className='upd fresh';
+      const dates=Object.keys(d).length, styles=Object.values(d).reduce((a,v)=>a+Object.keys(v).length,0);
+      ss('ok',`${dates}개 날짜, ${styles}개 스타일 로드 완료 — 엑셀 저장 시 새로고침하면 자동 반영`);
+      renderCal();
+    }
+  }catch(e){
+    console.error(e);
+    ss('err',`자동 로드 실패 (${e.message}) — 아래 버튼으로 파일을 직접 선택하세요`);
+    addFallback();
+  }finally{
+    document.getElementById('rbtn').disabled=false;
+  }
+}
+
+function ss(type,msg){
+  document.getElementById('sdot').className='sdot '+type;
+  document.getElementById('stxt').textContent=msg;
+}
+
+function addFallback(){
+  if(document.getElementById('fi'))return;
+  const lbl=document.createElement('label');
+  lbl.className='fbtn'; lbl.textContent='📂 파일 선택';
+  const inp=document.createElement('input');
+  inp.type='file'; inp.accept='.xlsx,.xls'; inp.id='fi';
+  inp.onchange=e=>{
+    const f=e.target.files[0]; if(!f)return;
+    const r=new FileReader();
+    r.onload=ev=>{const d=parseXlsx(ev.target.result);if(d){DATA=d;ss('ok',f.name+' 로드 완료');renderCal();}};
+    r.readAsArrayBuffer(f);
+  };
+  lbl.appendChild(inp);
+  document.querySelector('.sbar').appendChild(lbl);
+}
+
+// ─── PARSE ────────────────────────────────────────────────
+function parseXlsx(buf){
+  try{
+    const wb=XLSX.read(buf,{type:'array',cellDates:true,raw:false});
+    const sn=wb.SheetNames.find(s=>s.includes('입고예정일RAW'));
+    if(!sn){alert('입고예정일RAW 시트를 찾을 수 없어요.');return null;}
+    const rows=XLSX.utils.sheet_to_json(wb.Sheets[sn],{header:1,defval:null,raw:false});
+
+    let hRow=-1;
+    for(let i=0;i<Math.min(rows.length,6);i++){
+      if(rows[i]?.some(c=>c&&String(c).includes('스타일명'))){hRow=i;break;}
+    }
+    if(hRow===-1){alert('헤더를 찾을 수 없어요.');return null;}
+
+    const H=rows[hRow].map(h=>h?String(h).replace(/\s+/g,' ').trim():'');
+    const fi=(...ns)=>{for(const n of ns){const i=H.findIndex(h=>h.includes(n));if(i!==-1)return i;}return -1;};
+    const cSt=fi('스타일명'),cCd=fi('품번'),cCl=fi('칼라'),cSz=fi('사이즈'),cQ=fi('초두수량','리오더1차');
+    const dCols=[]; H.forEach((h,i)=>{if(h.includes('입고예정일'))dCols.push(i);});
+
+    function tods(v){
+      if(!v)return null;
+      let d;
+      if(v instanceof Date)d=v;
+      else{
+        const s=String(v);
+        const m1=s.match(/(\d{4})[.\-\/](\d{1,2})[.\-\/](\d{1,2})/);
+        const m2=s.match(/(\d{1,2})월\s*(\d{1,2})일/);
+        if(m1)d=new Date(+m1[1],+m1[2]-1,+m1[3]);
+        else if(m2)d=new Date(2026,+m2[1]-1,+m2[2]);
+        else return null;
+      }
+      if(isNaN(d.getTime()))return null;
+      return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
+    }
+
+    const data={};
+    const ORDERS=['1차','2차','3차'];
+    for(let i=hRow+1;i<rows.length;i++){
+      const r=rows[i]; if(!r||!r[cSt])continue;
+      const 품번=r[cCd]?String(r[cCd]).trim():'';
+      const 스타일명=r[cSt]?String(r[cSt]).trim():'';
+      const 칼라=r[cCl]?String(r[cCl]).trim():'';
+      const 사이즈=r[cSz]?String(r[cSz]).trim():'';
+      const 수량=cQ!==-1&&r[cQ]!=null?(parseInt(r[cQ])||0):0;
+      if(!품번||!스타일명)continue;
+      dCols.forEach((dc,idx)=>{
+        const ds=tods(r[dc]); if(!ds)return;
+        const order=ORDERS[idx]||`${idx+1}차`;
+        if(!data[ds])data[ds]={};
+        if(!data[ds][품번])data[ds][품번]={스타일명,차수:order,칼라:{}};
+        if(칼라&&!data[ds][품번].칼라[칼라])data[ds][품번].칼라[칼라]={};
+        if(칼라&&사이즈)data[ds][품번].칼라[칼라][사이즈]=수량;
+      });
+    }
+    return data;
+  }catch(e){console.error(e);alert('파싱 오류: '+e.message);return null;}
+}
+
+// ─── RENDER CALENDAR ──────────────────────────────────────
+const DOW=['월','화','수','목','금','토','일'];
+const DOW_FULL=['월요일','화요일','수요일','목요일','금요일','토요일','일요일'];
+const SIZES=['XXS','XS','S','M','L','XL','2XL','XXL','FREE','F'];
+function dim(y,m){return new Date(y,m,0).getDate();}
+function fdow(y,m){return(new Date(y,m-1,1).getDay()+6)%7;}
+
+function renderCal(){
+  const g=document.getElementById('cg'); g.innerHTML='';
+  DOW.forEach((d,i)=>{
+    const el=document.createElement('div');
+    el.className='dhdr'+(i===5?' sat':i===6?' sun':'');
+    el.textContent=d; g.appendChild(el);
+  });
+  const total=dim(curY,curM), start=fdow(curY,curM);
+  let ms=0,mq=0;
+  for(let i=0;i<start;i++){const e=document.createElement('div');e.className='cell empty';g.appendChild(e);}
+
+  for(let day=1;day<=total;day++){
+    const ds=`${curY}-${String(curM).padStart(2,'0')}-${String(day).padStart(2,'0')}`;
+    const items=DATA[ds];
+    const dow=(start+day-1)%7;
+    const isTd=TODAY.getFullYear()===curY&&TODAY.getMonth()===curM-1&&TODAY.getDate()===day;
+
+    const cell=document.createElement('div');
+    let cls='cell';
+    if(items)cls+=' hi';
+    if(isTd)cls+=' today';
+    if(dow===5)cls+=' sat'; if(dow===6)cls+=' sun';
+    cell.className=cls;
+
+    const dn=document.createElement('div'); dn.className='dn'; dn.textContent=day; cell.appendChild(dn);
+
+    if(items){
+      const keys=Object.keys(items); ms+=keys.length;
+      const dots=document.createElement('div'); dots.className='dots';
+      [...new Set(keys.map(k=>items[k].차수))].forEach(o=>{
+        const d=document.createElement('div'); d.className='d';
+        d.style.background=o==='1차'?'#e8ff47':o==='2차'?'#47ffe0':'#ff4787';
+        dots.appendChild(d);
+      });
+      cell.appendChild(dots);
+
+      const chips=document.createElement('div'); chips.className='chips';
+      const show=Math.min(keys.length,3);
+      keys.forEach((k,i)=>{
+        const info=items[k];
+        let pq=0; Object.values(info.칼라).forEach(sm=>Object.values(sm).forEach(q=>pq+=q));
+        mq+=pq;
+        if(i<show){
+          const chip=document.createElement('div'); chip.className='chip';
+          chip.innerHTML=`<span class="ob o${info.차수[0]}">${info.차수}</span><span class="cn">${info.스타일명}</span>`;
+          chips.appendChild(chip);
+        }
+      });
+      if(keys.length>3){const m=document.createElement('div');m.className='more';m.textContent=`+${keys.length-3} MORE`;chips.appendChild(m);}
+      cell.appendChild(chips);
+      cell.addEventListener('click',()=>openModal(ds,day,dow));
+    }
+    g.appendChild(cell);
+  }
+  document.getElementById('mlabel').textContent=`${curY}.${String(curM).padStart(2,'0')}`;
+  document.getElementById('b1').textContent=`${ms} STYLES`;
+  document.getElementById('b2').textContent=`${mq.toLocaleString()} PCS`;
+}
+
+// ─── MODAL ────────────────────────────────────────────────
+function openModal(ds,day,dow){
+  const items=DATA[ds]; if(!items)return;
+  document.getElementById('mdate').textContent=`${curY}년 ${curM}월 ${day}일`;
+  document.getElementById('mdow').textContent=DOW_FULL[dow];
+  document.getElementById('msi').textContent=`${Object.keys(items).length}개 스타일`;
+
+  let tq=0;
+  const body=document.getElementById('mbody'); body.innerHTML='';
+
+  for(const[품번,info]of Object.entries(items)){
+    const allSz=[...new Set(Object.values(info.칼라).flatMap(m=>Object.keys(m)))];
+    allSz.sort((a,b)=>{const ai=SIZES.indexOf(a),bi=SIZES.indexOf(b);if(ai<0&&bi<0)return a.localeCompare(b);if(ai<0)return 1;if(bi<0)return -1;return ai-bi;});
+    let pt=0; Object.values(info.칼라).forEach(sm=>Object.values(sm).forEach(q=>pt+=q));
+    tq+=pt;
+
+    const card=document.createElement('div'); card.className='pc';
+    const pcls=`pb${info.차수[0]}`;
+    const thead=`<tr><th>칼라</th>${allSz.map(s=>`<th>${s}</th>`).join('')}<th>소계</th></tr>`;
+    const fcols=allSz.map(()=>0);
+    let tbody='';
+    for(const[col,szMap]of Object.entries(info.칼라)){
+      let rt=0;
+      const cells=allSz.map((sz,i)=>{
+        const q=szMap[sz]??null;
+        if(q===null)return'<td>—</td>';
+        fcols[i]+=q; rt+=q;
+        return`<td class="${q>0?'qv':'qz'}">${q>0?q:'—'}</td>`;
+      }).join('');
+      tbody+=`<tr><td><div class="cc"><div class="cdot" style="background:${gc(col)}"></div><span class="cname">${col}</span></div></td>${cells}<td class="sub">${rt}</td></tr>`;
+    }
+    const tfoot=`<tr><td>합계</td>${fcols.map(q=>`<td class="qv">${q||'—'}</td>`).join('')}<td class="sub">${pt}</td></tr>`;
+    card.innerHTML=`
+      <div class="pch">
+        <div><div class="pname">${info.스타일명}</div><div class="pcode">${품번}</div></div>
+        <div class="pcr">
+          <div class="pbdg ${pcls}">${info.차수} 입고</div>
+          <div class="ptot">${pt.toLocaleString()}pcs</div>
+        </div>
+      </div>
+      <div class="pcb"><table class="stbl"><thead>${thead}</thead><tbody>${tbody}</tbody><tfoot>${tfoot}</tfoot></table></div>`;
+    body.appendChild(card);
+  }
+  document.getElementById('msq').textContent=`총 ${tq.toLocaleString()} PCS`;
+  document.getElementById('ov').classList.add('open');
+}
+
+document.getElementById('mcls').onclick=()=>document.getElementById('ov').classList.remove('open');
+document.getElementById('ov').onclick=e=>{if(e.target===document.getElementById('ov'))document.getElementById('ov').classList.remove('open');};
+document.addEventListener('keydown',e=>{if(e.key==='Escape')document.getElementById('ov').classList.remove('open');});
+document.getElementById('prev').onclick=()=>{curM--;if(curM<1){curM=12;curY--;}renderCal();};
+document.getElementById('next').onclick=()=>{curM++;if(curM>12){curM=1;curY++;}renderCal();};
+
+// ─── INIT ─────────────────────────────────────────────────
+renderCal();
+loadData();
+setInterval(loadData, 10*60*1000); // 10분마다 자동 새로고침
+</script>
+</body>
+</html>
